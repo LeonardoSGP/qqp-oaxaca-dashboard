@@ -163,8 +163,13 @@ def exigir_datos(df: pd.DataFrame, mensaje: str) -> None:
 
 
 def mostrar_tabla(df: pd.DataFrame) -> None:
-    st.dataframe(df, use_container_width=True, hide_index=True)
+    st.dataframe(agregar_medida_precio(df), use_container_width=True, hide_index=True)
 
+
+def agregar_medida_precio(df: pd.DataFrame) -> pd.DataFrame:
+    if "producto" not in df.columns or "precio_por_medida" in df.columns:
+        return df
+    return df.merge(queries.unidades_precio_canasta(), on="producto", how="left")
 
 @st.cache_data(ttl=600, show_spinner=False)
 def obtener_datos_kpis() -> dict[str, pd.DataFrame]:
@@ -178,7 +183,7 @@ def obtener_datos_kpis() -> dict[str, pd.DataFrame]:
     )
     df_rango["rango"] = df_rango["precio_maximo"] - df_rango["precio_minimo"]
 
-    return {
+    datos = {
         "01 Precio promedio": queries.precio_promedio_por_producto(),
         "02 Precio máximo": df_max,
         "03 Precio mínimo y rango": df_rango,
@@ -190,6 +195,10 @@ def obtener_datos_kpis() -> dict[str, pd.DataFrame]:
         "09 Costo por cadena": queries.costo_canasta_por_cadena(),
         "10 Diferencia entre cadenas": queries.diferencia_precio_entre_cadenas(),
         "Presentaciones del catálogo": queries.presentaciones_canasta(),
+    }
+    return {
+        nombre: agregar_medida_precio(df)
+        for nombre, df in datos.items()
     }
 
 
@@ -382,10 +391,14 @@ st.download_button(
 # -------------------------------------------------------------------------
 if kpi == "Precio promedio":
     st.header("Precio promedio por producto")
-    df = queries.precio_promedio_por_producto()
+    df = agregar_medida_precio(queries.precio_promedio_por_producto())
     exigir_datos(df, "No hay datos de la canasta para el periodo seleccionado.")
     top = df.iloc[0]
     st.metric("Producto más caro (promedio)", top["producto"], f"${top['precio_promedio']:,}")
+    st.caption(
+        f"El precio se interpreta como: **{top['precio_por_medida']}**. "
+        "Los productos con distintos tamaños se muestran como precio por presentación, sin normalizar."
+    )
     fig = charts.barra_horizontal(df, "precio_promedio", "producto", "Precio promedio por producto")
     st.plotly_chart(fig, use_container_width=True)
     mostrar_tabla(df)

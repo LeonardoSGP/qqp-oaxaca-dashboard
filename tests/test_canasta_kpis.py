@@ -5,7 +5,7 @@ No requieren conexión a base de datos.
 """
 import pandas as pd
 import pytest
-from src import charts
+from src import charts, queries
 
 @pytest.fixture
 def dummy_promedio():
@@ -89,3 +89,15 @@ def test_linea_costo_canasta():
     fig = charts.linea_costo_canasta(df, 910.0, "Costo PACIC")
     assert fig.layout.title.text == "Costo PACIC"
     assert len(fig.data) == 2
+
+@pytest.mark.parametrize(
+    ("presentaciones", "esperado"),
+    [
+        (["1 Kg. Granel", "1 Kg. Granel. en Malla"], "Por kg (1 kg a granel)"),
+        (["Botella 850 Ml.", "Botella 946 Ml."], "Por botella (850–946 ml)"),
+        (["Paquete C/18 Blanco"], "Por paquete (18 piezas)"),
+        (["Bolsa 900 Gr.", "Bolsa 907 Gr."], "Por bolsa (900–907 g)"),
+    ],
+)
+def test_resumen_medida_presentaciones(presentaciones, esperado):
+    assert queries._resumir_medida_presentaciones(presentaciones) == esperado

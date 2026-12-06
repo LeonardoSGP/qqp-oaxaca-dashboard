@@ -6,6 +6,7 @@ Las agregaciones se realizan en la base de datos para no cargar DataFrames
 masivos en memoria.
 """
 
+import re
 import pandas as pd
 import streamlit as st
 from sqlalchemy import text
@@ -588,3 +589,94 @@ def presentaciones_canasta() -> pd.DataFrame:
         ORDER BY p.producto, p.presentacion, p.marca;
     """
     return _query_dw(sql, _KPI_PARAMS)
+
+
+def _resumir_medida_presentaciones(presentaciones: list[str]) -> str:
+    """Resume la unidad comercial sin asumir conversiones de precio."""
+    cantidades_peso = []
+    cantidades_volumen = []
+    cantidades_piezas = []
+    cantidades_rollos = []
+    contenedores = []
+    tipos_contenedor = (
+        ("botella", "botella"),
+        ("lata", "lata"),
+        ("bolsa", "bolsa"),
+        ("paquete", "paquete"),
+        ("barra", "barra"),
+        ("caja", "caja"),
+        ("frasco", "frasco"),
+        ("envase", "envase"),
+    )
+    todos_a_granel = bool(presentaciones)
+
+    for presentacion in presentaciones:
+        texto = presentacion.lower()
+        todos_a_granel = todos_a_granel and "granel" in texto
+        contenedor = next(
+            (nombre for clave, nombre in tipos_contenedor if clave in texto),
+            None,
+        )
+        contenedores.append(contenedor)
+        peso = re.search(r"(\d+(?:[.,]\d+)?)\s*(kg|kgs|kilo|kilos|gr|g)\b", texto)
+        volumen = re.search(r"(\d+(?:[.,]\d+)?)\s*(ml|lt|litro|litros)\b", texto)
+        piezas = re.search(r"\bc\s*/\s*(\d+)", texto)
+        rollos = re.search(r"(\d+)\s*rollos?\b", texto)
+
+        if peso:
+            cantidad = float(peso.group(1).replace(",", "."))
+            unidad = peso.group(2)
+            cantidades_peso.append(cantidad * (1000 if unidad in {"kg", "kgs", "kilo", "kilos"} else 1))
+        if volumen:
+            cantidad = float(volumen.group(1).replace(",", "."))
+            unidad = volumen.group(2)
+            cantidades_volumen.append(cantidad * (1000 if unidad in {"lt", "litro", "litros"} else 1))
+        if piezas:
+            cantidades_piezas.append(int(piezas.group(1)))
+        if rollos:
+            cantidades_rollos.append(int(rollos.group(1)))
+
+    if len(cantidades_peso) == len(presentaciones):
+        minimo, maximo = min(cantidades_peso), max(cantidades_peso)
+        if minimo == maximo == 1000:
+            return "Por kg (1 kg a granel)" if todos_a_granel else "Por kg (presentación de 1 kg)"
+        medida = f"{minimo:g} g" if minimo == maximo else f"{minimo:g}–{maximo:g} g"
+        if contenedores and contenedores[0] and all(c == contenedores[0] for c in contenedores):
+            return f"Por {contenedores[0]} ({medida})"
+        return f"Por presentación ({medida})"
+
+    if len(cantidades_volumen) == len(presentaciones):
+        minimo, maximo = min(cantidades_volumen), max(cantidades_volumen)
+        if minimo == maximo == 1000:
+            return "Por litro (envase de 1 L)"
+        medida = f"{minimo:g} ml" if minimo == maximo else f"{minimo:g}–{maximo:g} ml"
+        if contenedores and contenedores[0] and all(c == contenedores[0] for c in contenedores):
+            return f"Por {contenedores[0]} ({medida})"
+        return f"Por envase ({medida})"
+
+    if len(cantidades_piezas) == len(presentaciones):
+        minimo, maximo = min(cantidades_piezas), max(cantidades_piezas)
+        medida = f"{minimo} piezas" if minimo == maximo else f"{minimo}–{maximo} piezas"
+        return f"Por paquete ({medida})"
+
+    if len(cantidades_rollos) == len(presentaciones):
+        minimo, maximo = min(cantidades_rollos), max(cantidades_rollos)
+        medida = f"{minimo} rollos" if minimo == maximo else f"{minimo}–{maximo} rollos"
+        return f"Por paquete ({medida})"
+
+    return "Por presentación comercial (ver catálogo)"
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def unidades_precio_canasta() -> pd.DataFrame:
+    """Devuelve la medida de precio derivada de las presentaciones observadas."""
+    presentaciones = presentaciones_canasta()
+    if presentaciones.empty:
+        return pd.DataFrame(columns=["producto", "precio_por_medida"])
+    resumen = (
+        presentaciones.groupby("producto")["presentacion"]
+        .apply(lambda valores: _resumir_medida_presentaciones(valores.tolist()))
+        .rename("precio_por_medida")
+        .reset_index()
+    )
+    return resumen
