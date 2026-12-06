@@ -571,3 +571,20 @@ def costo_canasta_mensual() -> pd.DataFrame:
     params = dict(_KPI_PARAMS)
     params["limite_pacic"] = PACIC_LIMITE
     return _query_dw(sql, params)
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def presentaciones_canasta() -> pd.DataFrame:
+    """Presentaciones comerciales con precio observado durante el periodo KPI."""
+    sql = f"""
+        SELECT DISTINCT
+            p.producto,
+            p.presentacion,
+            p.marca
+        FROM fact_precio f
+        JOIN dim_producto p ON p.sk_producto = f.sk_producto
+        JOIN dim_tiempo t ON t.id_tiempo = f.id_tiempo
+        WHERE {_kpi_where()}
+        ORDER BY p.producto, p.presentacion, p.marca;
+    """
+    return _query_dw(sql, _KPI_PARAMS)

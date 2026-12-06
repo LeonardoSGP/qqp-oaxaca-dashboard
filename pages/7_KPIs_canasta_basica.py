@@ -31,6 +31,28 @@ from src.config import PACIC_LIMITE
 st.title("KPIs – Canasta básica de Oaxaca (Catálogo Pacic)")
 st.caption("Número de productos: 24 | Periodo: enero‑agosto 2026")
 
+with st.expander("Unidades y presentaciones de los productos"):
+    st.info(
+        "Los precios son los registrados para la presentación comercial indicada; "
+        "no están convertidos a precio por kilo, litro o pieza. Por ejemplo, el "
+        "catálogo incluye botellas de aceite de distintos mililitros, productos "
+        "a granel por kilogramo y paquetes con varias piezas. Por eso, los "
+        "promedios por nombre de producto pueden combinar presentaciones diferentes."
+    )
+    presentaciones_df = queries.presentaciones_canasta().rename(columns={
+        "producto": "Producto",
+        "presentacion": "Presentación registrada",
+        "marca": "Marca",
+    })
+    if presentaciones_df.empty:
+        st.info("No hay presentaciones registradas para el periodo seleccionado.")
+    else:
+        st.dataframe(
+            presentaciones_df,
+            use_container_width=True,
+            hide_index=True,
+        )
+
 st.subheader("Control de observaciones")
 with st.spinner("Consultando cobertura mensual…"):
     control_df = queries.control_canasta_mensual()
@@ -167,6 +189,7 @@ def obtener_datos_kpis() -> dict[str, pd.DataFrame]:
         "08 Top 5 más estables": queries.top_productos_mas_estables(),
         "09 Costo por cadena": queries.costo_canasta_por_cadena(),
         "10 Diferencia entre cadenas": queries.diferencia_precio_entre_cadenas(),
+        "Presentaciones del catálogo": queries.presentaciones_canasta(),
     }
 
 
@@ -236,7 +259,10 @@ def generar_pdf_kpis() -> bytes:
     ]
 
     for indice, (nombre, df) in enumerate(datos.items(), start=1):
-        elementos.append(Paragraph(f"{indice}. {nombre}", encabezado))
+        elementos.append(Paragraph(
+            f"{f'{indice}. ' if indice <= 10 else ''}{nombre}",
+            encabezado,
+        ))
         if df.empty:
             elementos.append(Paragraph("Sin datos disponibles.", celda))
             continue
